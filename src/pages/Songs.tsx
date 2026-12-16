@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { loadSongs, cachedSongs } from '../lib/gig'
-import type { Song } from '../lib/supabase'
+import { useSongs } from '../lib/songs'
 import { fold } from '../lib/text'
 
 export function Songs() {
   const nav = useNavigate()
-  const [songs, setSongs] = useState<Song[]>(cachedSongs())
+  const songs = useSongs()
   const [q, setQ] = useState('')
-  useEffect(() => {
-    loadSongs().then(setSongs)
-  }, [])
   const shown = useMemo(() => {
     const f = fold(q.trim())
     return f ? songs.filter((s) => fold(`${s.title} ${s.artist ?? ''}`).includes(f)) : songs

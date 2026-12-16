@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { Session } from '@supabase/supabase-js'
 import { SongView } from '../components/SongView'
 import { TopBar } from '../components/TopBar'
-import { cachedSongs, loadSongs, newCode, useGig } from '../lib/gig'
-import { supabase, type Gig, type Song } from '../lib/supabase'
+import { newCode, useGig } from '../lib/gig'
+import { syncSongs, useSongs } from '../lib/songs'
+import { supabase, type Gig } from '../lib/supabase'
 import { useWakeLock } from '../lib/wakeLock'
 import { fold } from '../lib/text'
 
@@ -58,11 +59,13 @@ function Login() {
   )
 }
 
+const LEADER_GIG = 'svirka.leaderGig'
+
 function LeaderGig({ userId }: { userId: string }) {
   const nav = useNavigate()
-  const [gigId, setGigId] = useState<string | null>(null)
-  const [checked, setChecked] = useState(false)
-  const [songs, setSongs] = useState<Song[]>(cachedSongs())
+  const [gigId, setGigIdState] = useState<string | null>(() => localStorage.getItem(LEADER_GIG))
+  const [checked, setChecked] = useState(!!localStorage.getItem(LEADER_GIG))
+  const songs = useSongs()
   const [picker, setPicker] = useState(false)
   const [pickQ, setPickQ] = useState('')
   const [share, setShare] = useState(false)
@@ -70,8 +73,13 @@ function LeaderGig({ userId }: { userId: string }) {
   const { gig, setGig, broadcast, connected } = useGig(gigId)
   useWakeLock(!!gigId)
 
+  function setGigId(id: string | null) {
+    if (id) localStorage.setItem(LEADER_GIG, id)
+    else localStorage.removeItem(LEADER_GIG)
+    setGigIdState(id)
+  }
+
   useEffect(() => {
-    loadSongs().then(setSongs)
     supabase
       .from('gigs')
       .select('id')
@@ -79,20 +87,66 @@ function LeaderGig({ userId }: { userId: string }) {
       .is('ended_at', null)
       .order('started_at', { ascending: false })
       .limit(1)
-      .then(({ data }) => {
-        if (data?.length) setGigId(data[0].id)
+      .then(({ data, error }) => {
+        if (!error) setGigId(data?.length ? data[0].id : null)
         setChecked(true)
-      })
+      }, () => setChecked(true))
   }, [userId])
 
+  // Izmjene koje još nisu stigle do servera (nema veze). Čuvaju se i na telefonu.
+  const pendingKey = gigId ? `svirka.pending.${gigId}` : ''
+  const [pending, setPendingState] = useState<Partial<Gig> | null>(() =>
+    pendingKey ? JSON.parse(localStorage.getItem(pendingKey) || 'null') : null,
+  )
+  const pendingRef = useRef(pending)
+  const sending = useRef(false)
+  const setPending = useCallback(
+    (p: Partial<Gig> | null) => {
+      pendingRef.current = p
+      setPendingState(p)
+      if (!pendingKey) return
+      if (p) localStorage.setItem(pendingKey, JSON.stringify(p))
+      else localStorage.removeItem(pendingKey)
+    },
+    [pendingKey],
+  )
+
+  const flush = useCallback(async () => {
+    const sent = pendingRef.current
+    if (!sent || !gigId || sending.current) return
+    sending.current = true
+    try {
+      const { data, error } = await supabase.from('gigs').update(sent).eq('id', gigId).select('*').single()
+      if (!error && data) {
+        if (pendingRef.current === sent) setPending(null)
+        setGig(data as Gig)
+        broadcast(data as Gig)
+      }
+    } catch {
+      // nema veze, probaćemo opet
+    } finally {
+      sending.current = false
+    }
+  }, [gigId, setGig, broadcast, setPending])
+
+  // čim se veza vrati, pošalji zaostalo; dok čeka, probaj svake 3 s
+  useEffect(() => {
+    if (!pending) return
+    if (connected) flush()
+    const t = setInterval(flush, 3000)
+    return () => clearInterval(t)
+  }, [pending, connected, flush])
+
+  const view: Gig | null = gig ? { ...gig, ...(pending ?? {}) } : null
   const byId = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs])
 
   async function startGig() {
     setError('')
+    const list = songs.length ? songs : await syncSongs()
     for (let i = 0; i < 5; i++) {
       const { data, error } = await supabase
         .from('gigs')
-        .insert({ code: newCode(), next_song_id: songs[0]?.id ?? null })
+        .insert({ code: newCode(), next_song_id: list[0]?.id ?? null })
         .select('id')
         .single()
       if (data) {
@@ -104,27 +158,27 @@ function LeaderGig({ userId }: { userId: string }) {
     setError('Ne mogu napraviti svirku. Provjeri internet.')
   }
 
-  async function update(patch: Partial<Gig>) {
+  function update(patch: Partial<Gig>) {
     if (!gig) return
-    setError('')
-    const { data, error } = await supabase.from('gigs').update(patch).eq('id', gig.id).select('*').single()
-    if (error || !data) setError('Nije poslano. Nema veze, probaj ponovo.')
-    else {
-      setGig(data as Gig)
-      broadcast(data as Gig)
-    }
+    setPending({ ...(pendingRef.current ?? {}), ...patch })
+    flush()
   }
 
   function play() {
-    if (!gig?.next_song_id) return
-    const idx = songs.findIndex((s) => s.id === gig.next_song_id)
+    if (!view?.next_song_id) return
+    const idx = songs.findIndex((s) => s.id === view.next_song_id)
     const following = idx >= 0 ? songs[idx + 1]?.id ?? null : null
-    update({ current_song_id: gig.next_song_id, next_song_id: following })
+    update({ current_song_id: view.next_song_id, next_song_id: following })
   }
 
   async function endGig() {
     if (!gig || !confirmEnd()) return
-    await update({ ended_at: new Date().toISOString() })
+    const { error } = await supabase.from('gigs').update({ ended_at: new Date().toISOString() }).eq('id', gig.id)
+    if (error) {
+      setError('Za završetak svirke treba internet.')
+      return
+    }
+    setPending(null)
     setGigId(null)
     setShare(false)
   }
@@ -143,8 +197,8 @@ function LeaderGig({ userId }: { userId: string }) {
     )
   }
 
-  const current = gig?.current_song_id ? byId.get(gig.current_song_id) : undefined
-  const next = gig?.next_song_id ? byId.get(gig.next_song_id) : undefined
+  const current = view?.current_song_id ? byId.get(view.current_song_id) : undefined
+  const next = view?.next_song_id ? byId.get(view.next_song_id) : undefined
 
   return (
     <main className="page song-page leader">
@@ -157,6 +211,7 @@ function LeaderGig({ userId }: { userId: string }) {
           </>
         }
       />
+      {pending && <div className="notice">Nije poslano, čekam vezu. Pošaljem čim se veza vrati.</div>}
       {error && <div className="notice">{error}</div>}
       {current ? <SongView song={current} /> : <div className="waiting"><p>Izaberi sljedeću i pritisni PUSTI</p></div>}
 
@@ -181,7 +236,7 @@ function LeaderGig({ userId }: { userId: string }) {
             {songs.filter((s) => !pickQ.trim() || fold(s.title).includes(fold(pickQ.trim()))).map((s) => (
               <li key={s.id}>
                 <button
-                  className={s.id === gig?.next_song_id ? 'row selected' : 'row'}
+                  className={s.id === view?.next_song_id ? 'row selected' : 'row'}
                   onClick={() => {
                     update({ next_song_id: s.id })
                     setPicker(false)

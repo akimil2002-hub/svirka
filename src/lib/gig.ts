@@ -1,30 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import { supabase, type Gig, type Song } from './supabase'
+import { supabase, type Gig } from './supabase'
 
-const SONGS_CACHE = 'svirka.songs'
-
-export function cachedSongs(): Song[] {
+// Prati svirku uživo. Kad se veza vrati, ponovo pročita stanje i sustigne vođu.
+function cachedGig(gigId: string | null): Gig | null {
+  if (!gigId) return null
   try {
-    return JSON.parse(localStorage.getItem(SONGS_CACHE) || '[]')
+    return JSON.parse(localStorage.getItem(`svirka.gig.${gigId}`) || 'null')
   } catch {
-    return []
+    return null
   }
 }
 
-export async function loadSongs(): Promise<Song[]> {
-  const { data, error } = await supabase
-    .from('songs')
-    .select('id,title,artist,key,bpm,chordpro')
-    .order('title')
-  if (error || !data) return cachedSongs()
-  localStorage.setItem(SONGS_CACHE, JSON.stringify(data))
-  return data
-}
-
-// Prati svirku uživo. Kad se veza vrati, ponovo pročita stanje i sustigne vođu.
 export function useGig(gigId: string | null) {
-  const [gig, setGig] = useState<Gig | null>(null)
+  const [gig, setGig] = useState<Gig | null>(() => cachedGig(gigId))
   const [online, setOnline] = useState(navigator.onLine)
   const [subscribed, setSubscribed] = useState(false)
   const latest = useRef<string>('')
@@ -35,16 +24,23 @@ export function useGig(gigId: string | null) {
     if (g.updated_at < latest.current) return
     latest.current = g.updated_at
     setGig(g)
+    localStorage.setItem(`svirka.gig.${g.id}`, JSON.stringify(g))
   }, [])
 
   const refetch = useCallback(async () => {
     if (!gigId) return
-    const { data } = await supabase.from('gigs').select('*').eq('id', gigId).single()
-    if (data) accept(data as Gig)
+    try {
+      const { data } = await supabase.from('gigs').select('*').eq('id', gigId).single()
+      if (data) accept(data as Gig)
+    } catch {
+      // nema veze; probaćemo opet
+    }
   }, [gigId, accept])
 
   useEffect(() => {
     if (!gigId) return
+    const c = cachedGig(gigId)
+    if (c) accept(c)
     refetch()
     const channel = supabase
       .channel(`gig:${gigId}`)

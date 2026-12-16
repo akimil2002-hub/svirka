@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { SongView } from '../components/SongView'
 import { chordsOverLyricsToChordPro, guessKey, looksLikeChordPro } from '../lib/convert'
-import { loadSongs } from '../lib/gig'
+import { syncSongs } from '../lib/songs'
 import { supabase, type Song } from '../lib/supabase'
 
 const EMPTY = { title: '', artist: '', key: '', bpm: '', chordpro: '' }
@@ -65,7 +65,7 @@ export function SongEdit() {
       setError('Nije sačuvano. Provjeri internet i probaj ponovo.')
       return
     }
-    await loadSongs()
+    await syncSongs()
     nav('/vodja/pjesme')
   }
 
@@ -78,7 +78,7 @@ export function SongEdit() {
       setError('Nije obrisano. Provjeri internet.')
       return
     }
-    await loadSongs()
+    await syncSongs()
     nav('/vodja/pjesme')
   }
 

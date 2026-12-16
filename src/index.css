@@ -135,3 +135,5 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* djeca lista se ne smiju skupljati, inače lista nema skrol */
 .sheet > * { flex-shrink: 0; }
 .sheet-head { z-index: 1; }
+.manual-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px 10px 16px; border-radius: 12px; background: rgba(255, 159, 10, 0.18); color: #ff9f0a; font-weight: 700; }
+.small-btn { min-height: 44px; font-size: 16px; background: #ff9f0a; color: #000; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; }
