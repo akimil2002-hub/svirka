@@ -18,6 +18,16 @@ export function SongView({ song }: { song: Song }) {
         {lines.map((l, i) => {
           if (l.kind === 'empty') return <div key={i} className="gap" />
           if (l.kind === 'comment') return <div key={i} className="section">{l.text}</div>
+          const chordsOnly = l.segments.every((s) => !s.text.trim())
+          if (chordsOnly) {
+            return (
+              <div key={i} className={l.chorus ? 'line chords-only chorus' : 'line chords-only'}>
+                {l.segments.filter((s) => s.chord).map((s, j) => (
+                  <span key={j} className="chord">{s.chord}</span>
+                ))}
+              </div>
+            )
+          }
           return (
             <div key={i} className={l.chorus ? 'line chorus' : 'line'}>
               {l.segments.map((s, j) => (

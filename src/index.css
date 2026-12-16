@@ -112,3 +112,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .qr { width: 240px; height: 240px; background: #fff; border-radius: 16px; padding: 10px; }
 .qr svg { width: 100%; height: 100%; display: block; }
 .code-big { font-size: 56px; font-weight: 800; letter-spacing: 12px; font-variant-numeric: tabular-nums; }
+
+/* Biblioteka */
+.navbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px 12px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: rgba(0, 0, 0, 0.82); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-bottom: 0.5px solid var(--sep); }
+.navbar h1 { margin: 0; font-size: 20px; font-weight: 700; }
+.icon-btn.strong { background: var(--blue); color: #fff; }
+.icon-btn:disabled { opacity: 0.4; }
+.search { margin-bottom: 6px; }
+.count { margin: 0 4px 10px; }
+.row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 10px 0; }
+.tag { font-size: 12px; font-weight: 700; color: #ff9f0a; background: rgba(255, 159, 10, 0.15); padding: 2px 8px; border-radius: 6px; }
+.edit-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 60px; }
+.edit-page .navbar { margin-bottom: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.textarea { min-height: 300px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 15px; line-height: 1.4; white-space: pre; overflow-x: auto; resize: vertical; }
+.sub { margin: 8px 4px 0; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.preview { padding-top: 0; }
+.preview .song-body { font-size: 20px; }
+.line.chords-only { gap: 0.9em; }
+.line.chords-only .chord { padding-right: 0; }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import type { Session } from '@supabase/supabase-js'
@@ -9,6 +9,11 @@ import { supabase, type Gig, type Song } from '../lib/supabase'
 import { useWakeLock } from '../lib/wakeLock'
 
 export function Leader() {
+  return <LeaderOnly render={(id) => <LeaderGig userId={id} />} />
+}
+
+// Prikaže stranicu samo prijavljenom vođi, inače prijavu
+export function LeaderOnly({ render }: { render: (userId: string) => ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -17,7 +22,7 @@ export function Leader() {
   }, [])
   if (session === undefined) return <main className="page center muted">Učitavam...</main>
   if (!session) return <Login />
-  return <LeaderGig userId={session.user.id} />
+  return <>{render(session.user.id)}</>
 }
 
 function Login() {
@@ -129,6 +134,7 @@ function LeaderGig({ userId }: { userId: string }) {
       <main className="page center">
         <h1 className="big-title">Spremni?</h1>
         <button className="btn primary huge" onClick={startGig}>Počni svirku</button>
+        <button className="btn secondary" onClick={() => nav('/vodja/pjesme')}>Pjesme</button>
         {error && <div className="error">{error}</div>}
         <button className="btn plain" onClick={() => supabase.auth.signOut().then(() => nav('/'))}>Odjavi se</button>
       </main>
@@ -142,7 +148,12 @@ function LeaderGig({ userId }: { userId: string }) {
     <main className="page song-page leader">
       <TopBar
         connected={connected}
-        right={<button className="icon-btn" onClick={() => setShare(true)}>Kod {gig?.code}</button>}
+        right={
+          <>
+            <button className="icon-btn" onClick={() => nav('/vodja/pjesme')}>Pjesme</button>
+            <button className="icon-btn" onClick={() => setShare(true)}>Kod {gig?.code}</button>
+          </>
+        }
       />
       {error && <div className="notice">{error}</div>}
       {current ? <SongView song={current} /> : <div className="waiting"><p>Izaberi sljedeću i pritisni PUSTI</p></div>}
