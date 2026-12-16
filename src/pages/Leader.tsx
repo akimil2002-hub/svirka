@@ -60,7 +60,7 @@ function LeaderGig({ userId }: { userId: string }) {
   const [picker, setPicker] = useState(false)
   const [share, setShare] = useState(false)
   const [error, setError] = useState('')
-  const { gig, setGig, connected } = useGig(gigId)
+  const { gig, setGig, broadcast, connected } = useGig(gigId)
   useWakeLock(!!gigId)
 
   useEffect(() => {
@@ -102,7 +102,10 @@ function LeaderGig({ userId }: { userId: string }) {
     setError('')
     const { data, error } = await supabase.from('gigs').update(patch).eq('id', gig.id).select('*').single()
     if (error || !data) setError('Nije poslano. Nema veze, probaj ponovo.')
-    else setGig(data as Gig)
+    else {
+      setGig(data as Gig)
+      broadcast(data as Gig)
+    }
   }
 
   function play() {

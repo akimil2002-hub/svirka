@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase, type Gig, type Song } from './supabase'
 
 const SONGS_CACHE = 'svirka.songs'
@@ -27,6 +28,7 @@ export function useGig(gigId: string | null) {
   const [online, setOnline] = useState(navigator.onLine)
   const [subscribed, setSubscribed] = useState(false)
   const latest = useRef<string>('')
+  const channelRef = useRef<RealtimeChannel | null>(null)
 
   const accept = useCallback((g: Gig) => {
     // ne vraćaj se na starije stanje
@@ -46,16 +48,15 @@ export function useGig(gigId: string | null) {
     refetch()
     const channel = supabase
       .channel(`gig:${gigId}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'gigs', filter: `id=eq.${gigId}` },
-        (p) => accept(p.new as Gig),
-      )
+      // vođa šalje novo stanje direktno svima (brže od čekanja baze)
+      .on('broadcast', { event: 'state' }, (msg) => accept(msg.payload as Gig))
       .subscribe((status) => {
         const ok = status === 'SUBSCRIBED'
         setSubscribed(ok)
         if (ok) refetch()
       })
+
+    channelRef.current = channel
 
     const onOnline = () => {
       setOnline(true)
@@ -75,11 +76,17 @@ export function useGig(gigId: string | null) {
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
       document.removeEventListener('visibilitychange', onVis)
+      channelRef.current = null
       supabase.removeChannel(channel)
     }
   }, [gigId, refetch, accept])
 
-  return { gig, setGig: accept, connected: online && subscribed, refetch }
+  // samo vođa: javi svima novo stanje (već sačuvano u bazi)
+  const broadcast = useCallback((g: Gig) => {
+    channelRef.current?.send({ type: 'broadcast', event: 'state', payload: g })
+  }, [])
+
+  return { gig, setGig: accept, broadcast, connected: online && subscribed, refetch }
 }
 
 export function newCode(): string {
