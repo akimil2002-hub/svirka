@@ -7,6 +7,7 @@ import { TopBar } from '../components/TopBar'
 import { cachedSongs, loadSongs, newCode, useGig } from '../lib/gig'
 import { supabase, type Gig, type Song } from '../lib/supabase'
 import { useWakeLock } from '../lib/wakeLock'
+import { fold } from '../lib/text'
 
 export function Leader() {
   return <LeaderOnly render={(id) => <LeaderGig userId={id} />} />
@@ -63,6 +64,7 @@ function LeaderGig({ userId }: { userId: string }) {
   const [checked, setChecked] = useState(false)
   const [songs, setSongs] = useState<Song[]>(cachedSongs())
   const [picker, setPicker] = useState(false)
+  const [pickQ, setPickQ] = useState('')
   const [share, setShare] = useState(false)
   const [error, setError] = useState('')
   const { gig, setGig, broadcast, connected } = useGig(gigId)
@@ -168,14 +170,22 @@ function LeaderGig({ userId }: { userId: string }) {
 
       {picker && (
         <Sheet title="Sljedeća pjesma" onClose={() => setPicker(false)}>
+          <input
+            className="input"
+            type="search"
+            placeholder="Traži pjesmu"
+            value={pickQ}
+            onChange={(e) => setPickQ(e.target.value)}
+          />
           <ul className="list">
-            {songs.map((s) => (
+            {songs.filter((s) => !pickQ.trim() || fold(s.title).includes(fold(pickQ.trim()))).map((s) => (
               <li key={s.id}>
                 <button
                   className={s.id === gig?.next_song_id ? 'row selected' : 'row'}
                   onClick={() => {
                     update({ next_song_id: s.id })
                     setPicker(false)
+                    setPickQ('')
                   }}
                 >
                   <span>{s.title}</span>
