@@ -52,7 +52,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Gornja traka */
 .topbar {
-  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
+  position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 10px;
   margin: 0 -16px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
   background: rgba(0, 0, 0, 0.82); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   border-bottom: 0.5px solid var(--sep);
@@ -62,8 +62,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .status.on { color: var(--green); background: rgba(48, 209, 88, 0.15); }
 .status.off { color: #fff; background: var(--red); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.6; } }
-.next { flex: 1; min-width: 0; font-size: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.next b { color: var(--text); }
+.topbar-row { display: flex; align-items: center; gap: 12px; }
+.spacer { flex: 1; }
+.next-bar { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 12px; background: rgba(10, 132, 255, 0.2); border: 1px solid rgba(10, 132, 255, 0.5); }
+.next-bar.empty { background: var(--card); border-color: transparent; }
+.next-label { font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #64b5ff; }
+.next-bar.empty .next-label { color: var(--muted); }
+.next-name { font-size: 24px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
 .notice { margin: 12px 0; padding: 12px 16px; border-radius: 12px; background: rgba(255, 159, 10, 0.18); color: #ff9f0a; font-weight: 600; }
 
 /* Pjesma */

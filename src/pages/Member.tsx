@@ -82,7 +82,7 @@ export function Member() {
     <main className="page song-page">
       <TopBar
         connected={connected}
-        next={next?.title}
+        next={next?.title ?? null}
         right={<button className="icon-btn" onClick={() => nav('/')}>Izađi</button>}
       />
       {error && <div className="notice">{error}</div>}
