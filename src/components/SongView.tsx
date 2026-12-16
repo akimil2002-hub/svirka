@@ -1,0 +1,35 @@
+import { useMemo } from 'react'
+import { parseChordPro } from '../lib/chordpro'
+import type { Song } from '../lib/supabase'
+
+export function SongView({ song }: { song: Song }) {
+  const lines = useMemo(() => parseChordPro(song.chordpro), [song.chordpro])
+  return (
+    <article className="song">
+      <header className="song-head">
+        <h1>{song.title}</h1>
+        <div className="song-meta">
+          {song.artist && <span>{song.artist}</span>}
+          {song.key && <span className="pill">{song.key}</span>}
+          {song.bpm && <span className="pill">{song.bpm} BPM</span>}
+        </div>
+      </header>
+      <div className="song-body">
+        {lines.map((l, i) => {
+          if (l.kind === 'empty') return <div key={i} className="gap" />
+          if (l.kind === 'comment') return <div key={i} className="section">{l.text}</div>
+          return (
+            <div key={i} className={l.chorus ? 'line chorus' : 'line'}>
+              {l.segments.map((s, j) => (
+                <span key={j} className="seg">
+                  <span className="chord">{s.chord ?? ' '}</span>
+                  <span className="lyric">{s.text || ' '}</span>
+                </span>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    </article>
+  )
+}
