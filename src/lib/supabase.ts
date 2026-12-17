@@ -26,6 +26,16 @@ export type Gig = {
   leader_id: string
   current_song_id: string | null
   next_song_id: string | null
+  setlist_id: string | null
+  played_ids: string[]
   ended_at: string | null
+  updated_at: string
+}
+
+export type Setlist = {
+  id: string
+  name: string
+  song_ids: string[]
+  position: number
   updated_at: string
 }

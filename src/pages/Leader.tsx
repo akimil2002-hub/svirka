@@ -6,7 +6,8 @@ import { SongView } from '../components/SongView'
 import { TopBar } from '../components/TopBar'
 import { newCode, useGig } from '../lib/gig'
 import { syncSongs, useSongs } from '../lib/songs'
-import { supabase, type Gig } from '../lib/supabase'
+import { supabase, type Gig, type Setlist } from '../lib/supabase'
+import { nextFromSetlist, useSetlists } from '../lib/setlists'
 import { useWakeLock } from '../lib/wakeLock'
 import { fold } from '../lib/text'
 
@@ -68,6 +69,8 @@ function LeaderGig({ userId }: { userId: string }) {
   const songs = useSongs()
   const [picker, setPicker] = useState(false)
   const [pickQ, setPickQ] = useState('')
+  const [tab, setTab] = useState<'list' | 'all'>('list')
+  const setlists = useSetlists()
   const [share, setShare] = useState(false)
   const [error, setError] = useState('')
   const { gig, setGig, broadcast, connected } = useGig(gigId)
@@ -139,14 +142,25 @@ function LeaderGig({ userId }: { userId: string }) {
 
   const view: Gig | null = gig ? { ...gig, ...(pending ?? {}) } : null
   const byId = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs])
+  const setlist = view?.setlist_id ? setlists.find((l) => l.id === view.setlist_id) ?? null : null
 
-  async function startGig() {
+  function closePicker() {
+    setPicker(false)
+    setPickQ('')
+  }
+  function pickNext(id: string) {
+    update({ next_song_id: id })
+    closePicker()
+  }
+
+  async function startGig(setlist: Setlist | null) {
     setError('')
     const list = songs.length ? songs : await syncSongs()
+    const first = setlist ? setlist.song_ids[0] : list[0]?.id
     for (let i = 0; i < 5; i++) {
       const { data, error } = await supabase
         .from('gigs')
-        .insert({ code: newCode(), next_song_id: list[0]?.id ?? null })
+        .insert({ code: newCode(), next_song_id: first ?? null, setlist_id: setlist?.id ?? null })
         .select('id')
         .single()
       if (data) {
@@ -166,9 +180,27 @@ function LeaderGig({ userId }: { userId: string }) {
 
   function play() {
     if (!view?.next_song_id) return
-    const idx = songs.findIndex((s) => s.id === view.next_song_id)
-    const following = idx >= 0 ? songs[idx + 1]?.id ?? null : null
-    update({ current_song_id: view.next_song_id, next_song_id: following })
+    const playing = view.next_song_id
+    const played = view.played_ids ?? []
+    let following: string | null
+    if (setlist) {
+      following = nextFromSetlist(setlist.song_ids, played, playing)
+    } else {
+      const idx = songs.findIndex((s) => s.id === playing)
+      following = idx >= 0 ? songs[idx + 1]?.id ?? null : null
+    }
+    update({
+      current_song_id: playing,
+      next_song_id: following,
+      played_ids: played.includes(playing) ? played : [...played, playing],
+    })
+  }
+
+  function chooseSetlist(l: Setlist | null) {
+    if (!view) return
+    const played = view.played_ids ?? []
+    const first = l ? l.song_ids.find((x) => !played.includes(x) && x !== view.current_song_id) ?? null : view.next_song_id
+    update({ setlist_id: l?.id ?? null, next_song_id: first })
   }
 
   async function endGig() {
@@ -189,8 +221,19 @@ function LeaderGig({ userId }: { userId: string }) {
     return (
       <main className="page center">
         <h1 className="big-title">Spremni?</h1>
-        <button className="btn primary huge" onClick={startGig}>Počni svirku</button>
-        <button className="btn secondary" onClick={() => nav('/vodja/pjesme')}>Pjesme</button>
+        <div className="setlist-pick">
+          <div className="label">Počni svirku sa set listom:</div>
+          {setlists.map((l) => (
+            <button key={l.id} className="btn primary" onClick={() => startGig(l)}>
+              {l.name} · {l.song_ids.length}
+            </button>
+          ))}
+          <button className="btn secondary" onClick={() => startGig(null)}>Bez set liste</button>
+        </div>
+        <div className="two">
+          <button className="btn secondary" onClick={() => nav('/vodja/pjesme')}>Pjesme</button>
+          <button className="btn secondary" onClick={() => nav('/vodja/liste')}>Set liste</button>
+        </div>
         {error && <div className="error">{error}</div>}
         <button className="btn plain" onClick={() => supabase.auth.signOut().then(() => nav('/'))}>Odjavi se</button>
       </main>
@@ -216,39 +259,62 @@ function LeaderGig({ userId }: { userId: string }) {
       {current ? <SongView song={current} /> : <div className="waiting"><p>Izaberi sljedeću i pritisni PUSTI</p></div>}
 
       <div className="dock">
-        <button className="next-pick" onClick={() => setPicker(true)}>
-          <span className="muted small">Sljedeća</span>
+        <button className="next-pick" onClick={() => { setTab(setlist ? 'list' : 'all'); setPicker(true) }}>
+          <span className="muted small">Sljedeća{setlist ? ` · ${setlist.name} ${(view?.played_ids ?? []).filter((x) => setlist.song_ids.includes(x)).length}/${setlist.song_ids.length}` : ''}</span>
           <span className="next-title">{next?.title ?? 'Izaberi pjesmu'}</span>
         </button>
         <button className="btn play" disabled={!next} onClick={play}>PUSTI</button>
       </div>
 
-      {picker && (
-        <Sheet title="Sljedeća pjesma" onClose={() => setPicker(false)}>
-          <input
-            className="input"
-            type="search"
-            placeholder="Traži pjesmu"
-            value={pickQ}
-            onChange={(e) => setPickQ(e.target.value)}
-          />
-          <ul className="list">
-            {songs.filter((s) => !pickQ.trim() || fold(s.title).includes(fold(pickQ.trim()))).map((s) => (
-              <li key={s.id}>
-                <button
-                  className={s.id === view?.next_song_id ? 'row selected' : 'row'}
-                  onClick={() => {
-                    update({ next_song_id: s.id })
-                    setPicker(false)
-                    setPickQ('')
-                  }}
-                >
-                  <span>{s.title}</span>
-                  <span className="muted">{s.key}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      {picker && view && (
+        <Sheet title="Sljedeća pjesma" onClose={closePicker}>
+          <div className="tabs">
+            <button className={tab === 'list' ? 'on' : ''} onClick={() => setTab('list')}>Set lista</button>
+            <button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>Sve pjesme</button>
+          </div>
+          {tab === 'list' ? (
+            <>
+              <div className="chips">
+                {setlists.map((l) => (
+                  <button key={l.id} className={l.id === view.setlist_id ? 'chip on' : 'chip'} onClick={() => chooseSetlist(l)}>{l.name}</button>
+                ))}
+                <button className={!view.setlist_id ? 'chip on' : 'chip'} onClick={() => chooseSetlist(null)}>Bez liste</button>
+              </div>
+              {setlist ? (
+                <ul className="list">
+                  {setlist.song_ids.map((sid, i) => {
+                    const st = sid === view.current_song_id ? 'now' : sid === view.next_song_id ? 'next' : view.played_ids?.includes(sid) ? 'played' : ''
+                    return (
+                      <li key={sid}>
+                        <button className={`row ${st === 'played' ? 'played' : ''} ${st === 'next' ? 'selected' : ''}`} onClick={() => pickNext(sid)}>
+                          <span className="sl-title"><span className="sl-num">{i + 1}. </span>{byId.get(sid)?.title ?? '?'}</span>
+                          {st === 'now' && <span className="list-state st-now">svira</span>}
+                          {st === 'next' && <span className="list-state st-next">sljedeća</span>}
+                          {st === 'played' && <span className="list-state st-played">✓</span>}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="muted">Nema izabrane set liste. Izaberi gore ili idi na "Sve pjesme".</p>
+              )}
+            </>
+          ) : (
+            <>
+              <input className="input" type="search" placeholder="Traži pjesmu" value={pickQ} onChange={(e) => setPickQ(e.target.value)} />
+              <ul className="list">
+                {songs.filter((s) => !pickQ.trim() || fold(s.title).includes(fold(pickQ.trim()))).map((s) => (
+                  <li key={s.id}>
+                    <button className={s.id === view.next_song_id ? 'row selected' : 'row'} onClick={() => pickNext(s.id)}>
+                      <span>{s.title}</span>
+                      <span className="muted">{s.key}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Sheet>
       )}
 
