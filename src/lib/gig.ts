@@ -12,7 +12,33 @@ function cachedGig(gigId: string | null): Gig | null {
   }
 }
 
-export function useGig(gigId: string | null) {
+export type Person = { key: string; name: string; role: 'leader' | 'member'; online: boolean }
+export type Me = { key: string; name: string; role: 'leader' | 'member' }
+type Handler = (event: string, payload: Record<string, unknown>) => void
+
+// Stalni id ovog telefona (za listu povezanih)
+export function deviceKey(): string {
+  let k = localStorage.getItem('svirka.device')
+  if (!k) {
+    k = crypto.randomUUID()
+    localStorage.setItem('svirka.device', k)
+  }
+  return k
+}
+
+export function useGig(gigId: string | null, me?: Me, onEvent?: Handler) {
+  const [people, setPeople] = useState<Person[]>([])
+  const seen = useRef(new Map<string, Person>())
+  // zadnji znak života po telefonu; telefon koji zaspi ili izgubi mrežu nestane za ~30 s
+  const lastPing = useRef(new Map<string, number>())
+  const present = useRef(new Set<string>())
+  const handler = useRef(onEvent)
+  useEffect(() => {
+    handler.current = onEvent
+  })
+  const meKey = me?.key
+  const meName = me?.name
+  const meRole = me?.role
   const [gig, setGig] = useState<Gig | null>(() => cachedGig(gigId))
   const [online, setOnline] = useState(navigator.onLine)
   const [subscribed, setSubscribed] = useState(false)
@@ -42,17 +68,57 @@ export function useGig(gigId: string | null) {
     const c = cachedGig(gigId)
     if (c) accept(c)
     refetch()
+    seen.current = new Map()
+    lastPing.current = new Map()
+    present.current = new Set()
     const channel = supabase
-      .channel(`gig:${gigId}`)
+      .channel(`gig:${gigId}`, { config: { presence: { key: meKey ?? '' } } })
       // vođa šalje novo stanje direktno svima (brže od čekanja baze)
       .on('broadcast', { event: 'state' }, (msg) => accept(msg.payload as Gig))
+      .on('broadcast', { event: 'suggest' }, (msg) => handler.current?.('suggest', msg.payload))
+      .on('broadcast', { event: 'answer' }, (msg) => handler.current?.('answer', msg.payload))
+      .on('broadcast', { event: 'ping' }, (msg) => {
+        const k = String(msg.payload.key)
+        lastPing.current.set(k, Date.now())
+        if (!present.current.has(k)) return
+        recompute()
+      })
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState<{ name: string; role: 'leader' | 'member' }>()
+        const now = Date.now()
+        const online = new Set(Object.keys(state))
+        for (const [key, metas] of Object.entries(state)) {
+          const m = metas[0]
+          if (!m) continue
+          if (!present.current.has(key)) lastPing.current.set(key, now)
+          seen.current.set(key, { key, name: m.name, role: m.role, online: true })
+        }
+        present.current = online
+        recompute()
+      })
       .subscribe((status) => {
         const ok = status === 'SUBSCRIBED'
         setSubscribed(ok)
-        if (ok) refetch()
+        if (ok) {
+          refetch()
+          if (meKey && meName) channel.track({ name: meName, role: meRole })
+        }
       })
 
     channelRef.current = channel
+
+    function recompute() {
+      const now = Date.now()
+      for (const [key, p] of seen.current) {
+        const alive = present.current.has(key) && now - (lastPing.current.get(key) ?? 0) < 30000
+        seen.current.set(key, { ...p, online: alive })
+      }
+      setPeople([...seen.current.values()])
+    }
+    const pinger = setInterval(() => {
+      if (meKey) channel.send({ type: 'broadcast', event: 'ping', payload: { key: meKey } })
+      recompute()
+    }, 8000)
 
     const onOnline = () => {
       setOnline(true)
@@ -69,20 +135,25 @@ export function useGig(gigId: string | null) {
     const timer = setInterval(refetch, 15000)
     return () => {
       clearInterval(timer)
+      clearInterval(pinger)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
       document.removeEventListener('visibilitychange', onVis)
       channelRef.current = null
       supabase.removeChannel(channel)
     }
-  }, [gigId, refetch, accept])
+  }, [gigId, refetch, accept, meKey, meName, meRole])
 
   // samo vođa: javi svima novo stanje (već sačuvano u bazi)
   const broadcast = useCallback((g: Gig) => {
     channelRef.current?.send({ type: 'broadcast', event: 'state', payload: g })
   }, [])
 
-  return { gig, setGig: accept, broadcast, connected: online && subscribed, refetch }
+  const send = useCallback((event: string, payload: Record<string, unknown>) => {
+    channelRef.current?.send({ type: 'broadcast', event, payload })
+  }, [])
+
+  return { gig, setGig: accept, broadcast, send, people, connected: online && subscribed, refetch }
 }
 
 export function newCode(): string {

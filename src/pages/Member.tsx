@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { SongView } from '../components/SongView'
 import { TopBar } from '../components/TopBar'
-import { useGig } from '../lib/gig'
+import { deviceKey, useGig } from '../lib/gig'
+import { loadSuggestions, type Suggestion } from '../lib/suggestions'
 import { useSongs } from '../lib/songs'
 import { supabase } from '../lib/supabase'
 import { fold } from '../lib/text'
@@ -22,7 +23,14 @@ export function Member() {
   const [gigId, setGigId] = useState<string | null>(() => localStorage.getItem(codeKey))
   const [error, setError] = useState('')
   const songs = useSongs()
-  const { gig, connected } = useGig(gigId)
+  const me = useMemo(() => (joined && name.trim() ? { key: deviceKey(), name: name.trim(), role: 'member' as const } : undefined), [joined, name])
+  const [lyricsOnly, setLyricsOnly] = useState(localStorage.getItem('svirka.lyricsOnly') === '1')
+  const [suggest, setSuggest] = useState(false)
+  const [mine, setMine] = useState<Suggestion[]>([])
+  const [sentMsg, setSentMsg] = useState('')
+  const { gig, connected, send } = useGig(gigId, me, (event, p) => {
+    if (event === 'answer') setMine((m) => m.map((x) => (x.id === p.id ? { ...x, status: p.status as Suggestion['status'] } : x)))
+  })
   const [manual, setManual] = useState<Manual | null>(null)
   const [all, setAll] = useState(false)
   const [q, setQ] = useState('')
@@ -64,6 +72,38 @@ export function Member() {
     }
   }, [joined, code, codeKey])
 
+  // moji prijedlozi: osvježi kad se veza vrati
+  useEffect(() => {
+    if (!gigId || !connected || !me) return
+    loadSuggestions(gigId).then((all) => {
+      if (all) setMine(all.filter((x) => x.name === me.name).slice(-3))
+    })
+  }, [gigId, connected, me])
+
+  async function propose(songId: string) {
+    if (!gigId || !me) return
+    setSuggest(false)
+    setQ('')
+    const { data, error } = await supabase
+      .from('suggestions')
+      .insert({ gig_id: gigId, song_id: songId, name: me.name })
+      .select('*')
+      .single()
+    if (error || !data) {
+      setSentMsg('Prijedlog nije poslan. Treba internet.')
+      return
+    }
+    setSentMsg('')
+    setMine((m) => [...m, data as Suggestion].slice(-3))
+    send('suggest', { id: data.id })
+  }
+
+  function toggleLyrics() {
+    const v = !lyricsOnly
+    setLyricsOnly(v)
+    localStorage.setItem('svirka.lyricsOnly', v ? '1' : '0')
+  }
+
   // kad vođa pusti novu pjesmu, ručni izbor prestaje i telefon prati vođu
   const leaderSong = gig?.current_song_id ?? null
   const manualActive = manual && manual.leaderSong === leaderSong ? manual : null
@@ -97,16 +137,11 @@ export function Member() {
   const shown = q.trim() ? songs.filter((s) => fold(s.title).includes(fold(q.trim()))) : songs
 
   return (
-    <main className="page song-page">
+    <main className="page song-page member-page">
       <TopBar
         connected={connected}
         next={next?.title ?? null}
-        right={
-          <>
-            <button className="icon-btn" onClick={() => setAll(true)}>Sve pjesme</button>
-            <button className="icon-btn" onClick={() => nav('/')}>Izađi</button>
-          </>
-        }
+        right={<button className="icon-btn" onClick={() => nav('/')}>Izađi</button>}
       />
       {error && <div className="notice">{error}</div>}
       {manualActive && (
@@ -117,12 +152,51 @@ export function Member() {
           </button>
         </div>
       )}
+      {sentMsg && <div className="notice">{sentMsg}</div>}
+      {mine.length > 0 && (
+        <div className="my-sugg">
+          {mine.map((x) => (
+            <div key={x.id}>
+              Predložio si: <b>{byId.get(x.song_id)?.title ?? '?'}</b>{' '}
+              {x.status === 'accepted' ? <span className="ok">✓ prihvaćeno</span> : x.status === 'rejected' ? <span className="no">✕ odbijeno</span> : <span className="wait">čeka vođu</span>}
+            </div>
+          ))}
+        </div>
+      )}
       {current ? (
-        <SongView song={current} />
+        <SongView song={current} lyricsOnly={lyricsOnly} />
       ) : (
         <div className="waiting">
           <p>Čekamo vođu da pusti pjesmu</p>
           {next && <p className="muted">Sljedeća: {next.title}</p>}
+        </div>
+      )}
+
+      <div className="member-dock">
+        <button className={lyricsOnly ? 'on' : ''} onClick={toggleLyrics}>{lyricsOnly ? 'Samo tekst' : 'Akordi'}</button>
+        <button onClick={() => setSuggest(true)} disabled={!gigId}>Predloži</button>
+        <button onClick={() => setAll(true)}>Sve pjesme</button>
+      </div>
+
+      {suggest && (
+        <div className="sheet-backdrop" onClick={() => setSuggest(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-head">
+              <h2>Predloži vođi</h2>
+              <button className="icon-btn" onClick={() => setSuggest(false)}>Zatvori</button>
+            </div>
+            <input className="input" type="search" placeholder="Traži pjesmu" value={q} onChange={(e) => setQ(e.target.value)} />
+            <ul className="list">
+              {shown.map((s) => (
+                <li key={s.id}>
+                  <button className="row" onClick={() => propose(s.id)}>
+                    <span>{s.title}</span>
+                    <span className="muted">{s.key}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
 

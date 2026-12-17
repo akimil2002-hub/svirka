@@ -4,7 +4,8 @@ import QRCode from 'qrcode'
 import type { Session } from '@supabase/supabase-js'
 import { SongView } from '../components/SongView'
 import { TopBar } from '../components/TopBar'
-import { newCode, useGig } from '../lib/gig'
+import { deviceKey, newCode, useGig } from '../lib/gig'
+import { loadSuggestions, type Suggestion } from '../lib/suggestions'
 import { syncSongs, useSongs } from '../lib/songs'
 import { supabase, type Gig, type Setlist } from '../lib/supabase'
 import { nextFromSetlist, useSetlists } from '../lib/setlists'
@@ -73,7 +74,29 @@ function LeaderGig({ userId }: { userId: string }) {
   const setlists = useSetlists()
   const [share, setShare] = useState(false)
   const [error, setError] = useState('')
-  const { gig, setGig, broadcast, connected } = useGig(gigId)
+  const me = useMemo(() => ({ key: deviceKey(), name: 'Vođa', role: 'leader' as const }), [])
+  const [suggs, setSuggs] = useState<Suggestion[]>([])
+  const [peopleOpen, setPeopleOpen] = useState(false)
+  const reloadSuggs = useCallback(() => {
+    if (gigId) loadSuggestions(gigId).then((all) => all && setSuggs(all))
+  }, [gigId])
+  const { gig, setGig, broadcast, send, people, connected } = useGig(gigId, me, (event) => {
+    if (event === 'suggest') reloadSuggs()
+  })
+  useEffect(() => {
+    if (!connected) return
+    reloadSuggs()
+    const t = setInterval(reloadSuggs, 10000)
+    return () => clearInterval(t)
+  }, [connected, reloadSuggs])
+
+  async function answer(sg: Suggestion, ok: boolean) {
+    const status = ok ? 'accepted' : 'rejected'
+    setSuggs((l) => l.map((x) => (x.id === sg.id ? { ...x, status } : x)))
+    if (ok) update({ next_song_id: sg.song_id })
+    const { error } = await supabase.from('suggestions').update({ status }).eq('id', sg.id)
+    if (!error) send('answer', { id: sg.id, status })
+  }
   useWakeLock(!!gigId)
 
   function setGigId(id: string | null) {
@@ -240,6 +263,8 @@ function LeaderGig({ userId }: { userId: string }) {
     )
   }
 
+  const band = people.filter((p) => p.role === 'member')
+  const waiting = suggs.filter((x) => x.status === 'pending')
   const current = view?.current_song_id ? byId.get(view.current_song_id) : undefined
   const next = view?.next_song_id ? byId.get(view.next_song_id) : undefined
 
@@ -250,12 +275,25 @@ function LeaderGig({ userId }: { userId: string }) {
         right={
           <>
             <button className="icon-btn" onClick={() => nav('/vodja/pjesme')}>Pjesme</button>
+            <button className="icon-btn" onClick={() => setPeopleOpen(true)}>👥 {band.filter((p) => p.online).length}</button>
             <button className="icon-btn" onClick={() => setShare(true)}>Kod {gig?.code}</button>
           </>
         }
       />
       {pending && <div className="notice">Nije poslano, čekam vezu. Pošaljem čim se veza vrati.</div>}
       {error && <div className="notice">{error}</div>}
+      {waiting[0] && (
+        <div className="sugg-bar">
+          <div className="sugg-text">
+            {waiting[0].name} predlaže: <b>{byId.get(waiting[0].song_id)?.title ?? '?'}</b>
+            {waiting.length > 1 && <span className="muted"> (+{waiting.length - 1} još)</span>}
+          </div>
+          <div className="sugg-actions">
+            <button className="sugg-yes" onClick={() => answer(waiting[0], true)}>Stavi kao sljedeću</button>
+            <button className="sugg-no" onClick={() => answer(waiting[0], false)}>Odbij</button>
+          </div>
+        </div>
+      )}
       {current ? <SongView song={current} /> : <div className="waiting"><p>Izaberi sljedeću i pritisni PUSTI</p></div>}
 
       <div className="dock">
@@ -315,6 +353,23 @@ function LeaderGig({ userId }: { userId: string }) {
               </ul>
             </>
           )}
+        </Sheet>
+      )}
+
+      {peopleOpen && (
+        <Sheet title={`Povezani: ${band.filter((p) => p.online).length}`} onClose={() => setPeopleOpen(false)}>
+          {!band.length && <p className="muted">Još niko nije ušao. Pokaži im kod ili QR.</p>}
+          <ul className="list">
+            {[...band].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)).map((p) => (
+              <li key={p.key}>
+                <div className="people-row">
+                  <span className={p.online ? 'pdot' : 'pdot off'} />
+                  <span>{p.name}</span>
+                  <span className="muted">{p.online ? 'povezan' : 'nema veze'}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
         </Sheet>
       )}
 

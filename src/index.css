@@ -159,3 +159,28 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip { border: none; background: var(--card2); border-radius: 999px; padding: 8px 14px; font-size: 15px; font-weight: 600; white-space: nowrap; }
 .chip.on { background: var(--blue); }
 .setlist-pick { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+
+/* Faza 5 */
+.line.lyrics-only { display: block; margin-bottom: 10px; }
+.big-lyrics { font-size: 28px; line-height: 1.3; }
+.empty-song { margin-top: 24px; font-size: 20px; }
+.member-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(28, 28, 30, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 0.5px solid var(--sep); }
+.member-dock button { min-height: 56px; border: none; border-radius: 12px; background: var(--card2); font-size: 16px; font-weight: 700; padding: 0 6px; }
+.member-dock button.on { background: var(--blue); }
+.member-page { padding-bottom: 110px; }
+.sugg-bar { margin-top: 12px; padding: 12px; border-radius: 12px; background: rgba(191, 90, 242, 0.2); border: 1px solid rgba(191, 90, 242, 0.6); display: flex; flex-direction: column; gap: 10px; }
+.sugg-text { font-size: 18px; }
+.sugg-text b { font-size: 20px; }
+.sugg-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+.sugg-actions button { min-height: 52px; border: none; border-radius: 12px; font-size: 17px; font-weight: 700; }
+.sugg-yes { background: #bf5af2; color: #fff; }
+.sugg-no { background: var(--card2); }
+.my-sugg { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: var(--card); font-size: 16px; }
+.my-sugg .ok { color: var(--green); font-weight: 700; }
+.my-sugg .no { color: var(--red); font-weight: 700; }
+.my-sugg .wait { color: var(--muted); font-weight: 700; }
+.people-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; background: var(--card2); font-size: 19px; }
+.list li + li .people-row { border-top: 0.5px solid var(--sep); }
+.pdot { width: 12px; height: 12px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.pdot.off { background: #636366; }
+.people-row .muted { margin-left: auto; font-size: 15px; }
